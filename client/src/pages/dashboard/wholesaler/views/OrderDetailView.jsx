@@ -43,7 +43,7 @@ const formatDate = (isoString) => {
   })
 }
 
-export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, onNavigateToRetailer }) {
+export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, onNavigateToRetailer, onStatusChange }) {
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -58,6 +58,11 @@ export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, 
   // Cancel order modal
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false)
+  const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentNote, setPaymentNote] = useState('')
+  const [paymentError, setPaymentError] = useState(null)
+  const [recordingPayment, setRecordingPayment] = useState(false)
 
   // Fetch Order Details
   const fetchOrder = useCallback(async (isRefresh = false) => {
@@ -117,6 +122,39 @@ export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, 
       setTransitionError(err.message || `Failed to update order status to ${targetStatus}.`)
     } finally {
       setTransitioning(false)
+    }
+  }
+
+  const handleRecordPayment = async (e) => {
+    e.preventDefault()
+    setPaymentError(null)
+    const amt = Number(paymentAmount)
+    if (!amt || amt <= 0) {
+      setPaymentError('Payment amount must be greater than zero.')
+      return
+    }
+    if (order?.balanceDue !== undefined && amt > order.balanceDue) {
+      setPaymentError(`Payment cannot exceed outstanding balance of ₹${order.balanceDue.toLocaleString('en-IN')}.`)
+      return
+    }
+    setRecordingPayment(true)
+    try {
+      const res = await apiClient(`/orders/${orderId}/payment`, {
+        method: 'PATCH',
+        body: JSON.stringify({ amount: amt, note: paymentNote.trim() }),
+      })
+      if (res.order) {
+        setOrder(res.order)
+      }
+      setTransitionSuccess(res.message || 'Payment recorded successfully.')
+      setPaymentModalOpen(false)
+      setPaymentAmount('')
+      setPaymentNote('')
+      onStatusChange?.()
+    } catch (err) {
+      setPaymentError(err.message || 'Failed to record payment.')
+    } finally {
+      setRecordingPayment(false)
     }
   }
 
@@ -206,7 +244,7 @@ export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, 
   const canApprove = status === 'pending'
   const canDispatch = status === 'approved'
   const canDeliver = status === 'dispatched'
-  const canCancel = status === 'pending' || status === 'approved'
+  const canCancel = status === 'pending' || status === 'approved' || status === 'dispatched'
 
   // Build Real Timeline Nodes
   const timelineEvents = [
@@ -328,6 +366,23 @@ export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, 
           )}
 
           {/* Secondary Action: Cancel Order */}
+          {order.balanceDue > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200"
+              onClick={() => {
+                setPaymentAmount(String(order.balanceDue || ''))
+                setPaymentNote('')
+                setPaymentError(null)
+                setPaymentModalOpen(true)
+              }}
+            >
+              <CreditCard className="w-4 h-4 mr-1.5 text-emerald-600" />
+              Record Payment
+            </Button>
+          )}
+
           {canCancel && (
             <Button
               variant="outline"
@@ -632,6 +687,18 @@ export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, 
                 <Badge status={order.paymentStatus || 'unpaid'} />
               </div>
 
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">Amount Paid</span>
+                <span className="font-semibold text-emerald-600">{fmt(order.amountPaid || 0)}</span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">Balance Due</span>
+                <span className={`font-semibold ${order.balanceDue > 0 ? 'text-amber-600' : 'text-slate-600'}`}>
+                  {fmt(order.balanceDue ?? 0)}
+                </span>
+              </div>
+
               {order.paymentType === 'credit' && (
                 <div className="p-3 rounded-lg bg-blue-50 border border-blue-100 text-[11px] text-blue-700 space-y-1">
                   <div className="font-semibold flex items-center gap-1">
@@ -705,6 +772,80 @@ export default function OrderDetailView({ orderId, onBack, onNavigateToProduct, 
             Cancel Order
           </Button>
         </ModalFooter>
+      </Modal>
+
+      {/* ─────────────────────────────────────────────────────────────
+          4. RECORD PAYMENT MODAL
+         ───────────────────────────────────────────────────────────── */}
+      <Modal open={paymentModalOpen} onClose={() => setPaymentModalOpen(false)}>
+        <ModalHeader onClose={() => setPaymentModalOpen(false)}>
+          <ModalTitle>Record Payment for Order #{order.orderNumber || order._id.slice(-6)}</ModalTitle>
+        </ModalHeader>
+
+        <form onSubmit={handleRecordPayment}>
+          <ModalBody className="space-y-4">
+            {paymentError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-600">
+                {paymentError}
+              </div>
+            )}
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1">
+              <div className="flex justify-between text-slate-500">
+                <span>Total Order Amount:</span>
+                <span className="font-semibold text-slate-700">{fmt(order.totalAmount)}</span>
+              </div>
+              <div className="flex justify-between text-slate-500">
+                <span>Already Paid:</span>
+                <span className="font-semibold text-emerald-600">{fmt(order.amountPaid || 0)}</span>
+              </div>
+              <div className="flex justify-between text-slate-700 font-semibold pt-1 border-t border-slate-200">
+                <span>Outstanding Balance:</span>
+                <span className="text-amber-600">{fmt(order.balanceDue || 0)}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="form-label text-xs">Payment Amount (₹) *</label>
+              <input
+                type="number"
+                min="1"
+                max={order.balanceDue || order.totalAmount}
+                step="any"
+                required
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                placeholder="Enter amount"
+                className="input text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="form-label text-xs">Payment Note (Optional)</label>
+              <input
+                type="text"
+                value={paymentNote}
+                onChange={(e) => setPaymentNote(e.target.value)}
+                placeholder="e.g. UPI ref #1234, cash received"
+                className="input text-xs"
+              />
+            </div>
+          </ModalBody>
+
+          <ModalFooter>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setPaymentModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={recordingPayment}
+            >
+              Record Payment
+            </Button>
+          </ModalFooter>
+        </form>
       </Modal>
     </div>
   )

@@ -54,6 +54,7 @@ const userSchema = new mongoose.Schema(
     lastLogin: { type: Date },
     resetOtp: { type: String },
     resetOtpExpiry: { type: Date },
+    resetOtpAttempts: { type: Number, default: 0 },
     addresses: [{
       label:     { type: String, trim: true },
       line1:     { type: String, trim: true },

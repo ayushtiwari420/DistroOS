@@ -31,7 +31,11 @@ export const getSalesmen = async (user, query) => {
   const { search } = query
 
   const filter = { role: 'salesman' }
-  if (role === 'wholesaler') filter.wholesaler = id
+  if (role === 'wholesaler') {
+    filter.wholesaler = id
+  } else if (role !== 'admin') {
+    return { salesmen: [], total: 0 }
+  }
   if (search) filter.$or = [
     { name:  { $regex: search, $options: 'i' } },
     { email: { $regex: search, $options: 'i' } },
@@ -130,4 +134,26 @@ export const deleteSalesman = async (salesmanId, wholesalerId) => {
   await salesman.save()
 
   return { success: true }
+}
+
+export const linkSalesman = async (wholesalerId, email, route) => {
+  const salesman = await User.findOne({ email, role: 'salesman' })
+  if (!salesman) {
+    throw new ApiError(StatusCode.NOT_FOUND, 'No salesman account found with this email. Ask them to register first.')
+  }
+
+  if (salesman.wholesaler?.toString() === wholesalerId) {
+    throw new ApiError(StatusCode.CONFLICT, 'This salesman is already linked to your account.')
+  }
+
+  if (salesman.wholesaler && salesman.wholesaler.toString() !== wholesalerId) {
+    throw new ApiError(StatusCode.CONFLICT, 'This salesman is already linked to another wholesaler.')
+  }
+
+  salesman.wholesaler = wholesalerId
+  if (route) salesman.businessName = route
+  salesman.status = 'active'
+  await salesman.save({ validateBeforeSave: false })
+
+  return salesman
 }

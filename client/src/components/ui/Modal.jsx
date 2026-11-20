@@ -9,14 +9,15 @@ const sizes = {
   full: 'max-w-6xl',
 }
 
-export function Modal({ isOpen, onClose, size = 'md', children, className = '' }) {
+export function Modal({ isOpen, open, onClose, size = 'md', children, className = '' }) {
+  const isVisible = Boolean(isOpen ?? open)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isOpen && onClose) {
         onClose()
       }
     }
-    if (isOpen) {
+    if (isVisible) {
       document.body.style.overflow = 'hidden'
       window.addEventListener('keydown', handleKeyDown)
     }
@@ -24,9 +25,9 @@ export function Modal({ isOpen, onClose, size = 'md', children, className = '' }
       document.body.style.overflow = ''
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isOpen, onClose])
+  }, [isVisible, onClose])
 
-  if (!isOpen) return null
+  if (!isVisible) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">

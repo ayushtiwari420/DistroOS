@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import User from '../users/user.model.js'
 import {
   generateAccessToken,
@@ -8,6 +9,19 @@ import {
 } from '../../utils/token.utils.js'
 import { sendOtpEmail } from '../../utils/email.utils.js'
 import { ApiError, StatusCode } from '../../utils/apiError.utils.js'
+
+// Grace window cache for in-flight / concurrent refresh requests (e.g. React StrictMode, parallel API calls)
+// Stores recently rotated tokens for 30 seconds to prevent race conditions from terminating valid user sessions.
+const rotatedTokensCache = new Map()
+
+const purgeExpiredRotatedTokens = () => {
+  const now = Date.now()
+  for (const [key, val] of rotatedTokensCache.entries()) {
+    if (val.expiresAt <= now) {
+      rotatedTokensCache.delete(key)
+    }
+  }
+}
 
 export const registerUser = async (data, res) => {
   const { name, email, password, role, businessName, city, phone } = data
@@ -103,8 +117,16 @@ export const refreshSession = async (req, res) => {
     throw new ApiError(StatusCode.UNAUTHORIZED, 'Invalid or expired refresh token.')
   }
 
+  purgeExpiredRotatedTokens()
+
   const user = await User.findById(decoded.id).select('+refreshTokens')
   if (!user || !user.refreshTokens.includes(token)) {
+    // Check if this token was recently rotated within the 30-second grace window (concurrent browser request)
+    const cached = rotatedTokensCache.get(token)
+    if (cached && cached.userId === decoded.id && cached.expiresAt > Date.now()) {
+      return { accessToken: cached.accessToken }
+    }
+
     clearRefreshCookie(res)
     throw new ApiError(StatusCode.UNAUTHORIZED, 'Refresh token reuse detected. Please login again.')
   }
@@ -112,17 +134,23 @@ export const refreshSession = async (req, res) => {
   const newAccessToken  = generateAccessToken(user)
   const newRefreshToken = generateRefreshToken(user)
 
-  await User.findByIdAndUpdate(
-    user._id,
-    { $pull: { refreshTokens: token } },
-    { returnDocument: 'after' }
-  )
+  // Save in grace cache before updating database
+  rotatedTokensCache.set(token, {
+    userId: user._id.toString(),
+    accessToken: newAccessToken,
+    refreshToken: newRefreshToken,
+    expiresAt: Date.now() + 30000,
+  })
 
-  await User.findByIdAndUpdate(
-    user._id,
-    { $push: { refreshTokens: newRefreshToken } },
-    { returnDocument: 'after' }
-  )
+  await User.findByIdAndUpdate(user._id, { $pull: { refreshTokens: token } })
+  await User.findByIdAndUpdate(user._id, {
+    $push: {
+      refreshTokens: {
+        $each: [newRefreshToken],
+        $slice: -5,
+      },
+    },
+  })
 
   setRefreshCookie(res, newRefreshToken)
 
@@ -151,11 +179,12 @@ export const sendResetOtp = async (emailInput) => {
   const user = await User.findOne({ email })
   if (!user) throw new ApiError(StatusCode.NOT_FOUND, 'No account found with this email.')
 
-  const otp = Math.floor(100000 + Math.random() * 900000).toString()
+  const otp = crypto.randomInt(100000, 1000000).toString()
   const expiry = new Date(Date.now() + 10 * 60 * 1000)
 
-  user.resetOtp       = otp
-  user.resetOtpExpiry = expiry
+  user.resetOtp         = otp
+  user.resetOtpExpiry   = expiry
+  user.resetOtpAttempts = 0
   await user.save({ validateBeforeSave: false })
 
   await sendOtpEmail(user.email, otp, user.name)
@@ -176,17 +205,31 @@ export const verifyResetOtp = async (emailInput, otpInput) => {
   }
 
   if (new Date() > user.resetOtpExpiry) {
-    user.resetOtp       = undefined
-    user.resetOtpExpiry = undefined
+    user.resetOtp         = undefined
+    user.resetOtpExpiry   = undefined
+    user.resetOtpAttempts = undefined
     await user.save({ validateBeforeSave: false })
     throw new ApiError(StatusCode.BAD_REQUEST, 'OTP has expired. Please request a new one.')
   }
 
-  if (user.resetOtp !== otp) {
-    throw new ApiError(StatusCode.BAD_REQUEST, 'Invalid OTP. Please try again.')
+  user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1
+
+  if (user.resetOtpAttempts > 5) {
+    user.resetOtp         = undefined
+    user.resetOtpExpiry   = undefined
+    user.resetOtpAttempts = undefined
+    await user.save({ validateBeforeSave: false })
+    throw new ApiError(StatusCode.TOO_MANY_REQUESTS, 'Too many invalid OTP attempts. Please request a new OTP.')
   }
 
-  user.resetOtp = 'VERIFIED'
+  if (user.resetOtp !== otp) {
+    await user.save({ validateBeforeSave: false })
+    throw new ApiError(StatusCode.BAD_REQUEST, `Invalid OTP. ${5 - user.resetOtpAttempts} attempt(s) remaining.`)
+  }
+
+  user.resetOtp         = 'VERIFIED'
+  user.resetOtpExpiry   = new Date(Date.now() + 10 * 60 * 1000)
+  user.resetOtpAttempts = 0
   await user.save({ validateBeforeSave: false })
 
   return { email }
@@ -205,13 +248,14 @@ export const executePasswordReset = async (emailInput, newPassword) => {
   const user = await User.findOne({ email })
   if (!user) throw new ApiError(StatusCode.NOT_FOUND, 'No account found.')
 
-  if (user.resetOtp !== 'VERIFIED') {
-    throw new ApiError(StatusCode.BAD_REQUEST, 'Please verify your OTP first.')
+  if (user.resetOtp !== 'VERIFIED' || !user.resetOtpExpiry || new Date() > user.resetOtpExpiry) {
+    throw new ApiError(StatusCode.BAD_REQUEST, 'Please verify your OTP first or verification has expired.')
   }
 
-  user.password       = newPassword
-  user.resetOtp       = undefined
-  user.resetOtpExpiry = undefined
+  user.password         = newPassword
+  user.resetOtp         = undefined
+  user.resetOtpExpiry   = undefined
+  user.resetOtpAttempts = undefined
   await user.save()
 
   return { success: true }

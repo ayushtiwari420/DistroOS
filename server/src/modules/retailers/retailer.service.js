@@ -89,11 +89,21 @@ export const createRetailer = async (wholesalerId, body) => {
 }
 
 export const getRetailers = async (user, query) => {
-  const { id, role } = user
+  const { id, role, wholesaler } = user
   const { search, status } = query
 
   const filter = { role: 'retailer' }
-  if (role === 'wholesaler') filter.wholesaler = id
+  const wholesalerId = role === 'wholesaler' ? id : (role === 'salesman' ? wholesaler : null)
+
+  if (role === 'wholesaler') {
+    filter.wholesaler = id
+  } else if (role === 'salesman') {
+    if (!wholesaler) return { retailers: [], total: 0 }
+    filter.wholesaler = wholesaler
+  } else if (role !== 'admin') {
+    return { retailers: [], total: 0 }
+  }
+
   if (status) filter.status = status
   if (search) filter.$or = [
     { name:         { $regex: search, $options: 'i' } },
@@ -103,7 +113,10 @@ export const getRetailers = async (user, query) => {
 
   const retailers   = await User.find(filter).sort({ createdAt: -1 })
   const retailerIds = retailers.map(r => r._id)
-  const credits     = await Credit.find({ retailer: { $in: retailerIds }, wholesaler: id })
+  const credits     = await Credit.find({
+    retailer: { $in: retailerIds },
+    ...(wholesalerId ? { wholesaler: wholesalerId } : {}),
+  })
   const creditMap   = {}
   credits.forEach(c => { creditMap[c.retailer.toString()] = c })
 

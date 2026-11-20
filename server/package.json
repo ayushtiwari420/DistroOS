@@ -3,8 +3,15 @@
   "version": "1.0.0",
   "main": "server.js",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "test": "node --test tests/p1_backend.test.js tests/intelligence_foundation.test.js tests/retailer_360_integration.test.js tests/smart_reorder.test.js tests/inventory_intelligence.test.js tests/credit_intelligence.test.js tests/command_center.test.js",
+    "test": "node --test tests/phase2_verification.test.js tests/security_and_integrity.test.js",
+    "test:phase2": "node --test tests/phase2_verification.test.js",
+    "test:all": "node --test tests/p1_backend.test.js tests/intelligence_foundation.test.js tests/retailer_360_integration.test.js tests/smart_reorder.test.js tests/inventory_intelligence.test.js tests/credit_intelligence.test.js tests/command_center.test.js",
+    "test:security": "node --test tests/security_and_integrity.test.js",
+    "test:coverage": "node --test --experimental-test-coverage tests/phase2_verification.test.js tests/security_and_integrity.test.js",
     "start": "node server.js",
     "dev": "nodemon server.js"
   },

@@ -8,6 +8,11 @@ export const updateOrderStatus = (id, status, reason) =>
     method: 'PATCH',
     body:   JSON.stringify({ status, rejectionReason: reason }),
   })
+export const recordOrderPayment = (id, amount, note) =>
+  api(`/orders/${id}/payment`, {
+    method: 'PATCH',
+    body:   JSON.stringify({ amount, note }),
+  })
 
 // ── PRODUCTS ──────────────────────────────────────────────────
 export const getProducts     = (params = '')   => api(`/products${params}`)
@@ -30,7 +35,6 @@ export const createSalesman  = (body)          => api('/salesmen',     { method:
 export const updateSalesman  = (id, body)      => api(`/salesmen/${id}`, { method: 'PUT',    body: JSON.stringify(body) })
 export const deleteSalesman  = (id)            => api(`/salesmen/${id}`, { method: 'DELETE' })
 
-
 // ── CREDIT & ANALYTICS ─────────────────────────────────────────
 export const getAllCredit                  = ()              => api('/credit')
 export const getCreditIntelligence          = (params = '')   => api(`/analytics/credit-intelligence${params}`)
@@ -44,4 +48,4 @@ export const getExecutiveDashboardAnalytics = (params = '')   => api(`/analytics
 export const getProductAnalytics            = (params = '')   => api(`/analytics/products${params}`)
 export const getRetailerAnalytics           = (params = '')   => api(`/analytics/retailers${params}`)
 export const getInventoryIntelligence       = (params = '')   => api(`/analytics/inventory-intelligence${params}`)
-export const getReorderRecommendations      = (params = '')   => api(`/analytics/reorder-recommendations${params}`)
+export const getReorderRecommendations      = (params = '')   => api(`/analytics/reorder-recommendations${params}`)

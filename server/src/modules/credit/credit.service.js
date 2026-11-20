@@ -83,3 +83,36 @@ export const updateCreditLimit = async (wholesalerId, retailerId, creditLimit) =
   if (!credit) throw new ApiError(StatusCode.NOT_FOUND, 'Credit record not found.')
   return credit
 }
+
+export const getMyCredit = async (wholesalerId, retailerId) => {
+  if (!wholesalerId) {
+    return {
+      creditLimit: 0,
+      currentDue: 0,
+      availableCredit: 0,
+      status: 'clear',
+      transactions: [],
+    }
+  }
+
+  const credit = await Credit.findOne({
+    retailer: retailerId,
+    wholesaler: wholesalerId,
+  })
+
+  if (!credit) {
+    return {
+      creditLimit: 0,
+      currentDue: 0,
+      availableCredit: 0,
+      status: 'clear',
+      transactions: [],
+    }
+  }
+
+  const availableCredit = Math.max(0, credit.creditLimit - credit.currentDue)
+  return {
+    ...credit.toObject(),
+    availableCredit,
+  }
+}

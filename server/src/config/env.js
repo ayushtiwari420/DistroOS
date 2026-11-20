@@ -7,8 +7,16 @@ const envPath = path.resolve(__dirname, '..', '..', '.env')
 
 dotenv.config({ path: envPath, quiet: true })
 
+// Ensure JWT_ACCESS_SECRET / JWT_SECRET alias compatibility
+if (!process.env.JWT_ACCESS_SECRET && process.env.JWT_SECRET) {
+  process.env.JWT_ACCESS_SECRET = process.env.JWT_SECRET
+}
+if (!process.env.JWT_SECRET && process.env.JWT_ACCESS_SECRET) {
+  process.env.JWT_SECRET = process.env.JWT_ACCESS_SECRET
+}
+
 // ── Startup Fail-Fast Environment Validation ──
-const requiredEnv = ['MONGODB_URI', 'JWT_SECRET', 'JWT_REFRESH_SECRET']
+const requiredEnv = ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']
 const missingEnv = requiredEnv.filter((key) => !process.env[key])
 
 if (missingEnv.length > 0) {

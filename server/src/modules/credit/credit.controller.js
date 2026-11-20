@@ -1,5 +1,12 @@
 import * as creditService from './credit.service.js'
 
+export const getMyCredit = async (req, res, next) => {
+  try {
+    const credit = await creditService.getMyCredit(req.user.wholesaler, req.user.id)
+    return res.status(200).json({ success: true, credit })
+  } catch (err) { next(err) }
+}
+
 export const getAllCredit = async (req, res, next) => {
   try {
     const result = await creditService.getAllCredit(req.user.id)

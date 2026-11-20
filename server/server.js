@@ -21,12 +21,16 @@ import auditRoutes     from './src/modules/audit/audit.routes.js'
 const app  = express()
 const PORT = process.env.PORT || 5000
 
+// ── Trust Proxy (Required for Render, Heroku, etc. to correctly recognize client IP and HTTPS) ──
+app.set('trust proxy', 1)
+
 // ── Connect DB ──
 connectDB()
 
 // ── CORS ──
+const rawClientUrl = process.env.CLIENT_URL ? process.env.CLIENT_URL.trim().replace(/\/+$/, '') : null
 const allowedOrigins = [
-  process.env.CLIENT_URL,
+  rawClientUrl,
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:5174',
@@ -38,17 +42,21 @@ const allowedOrigins = [
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true)
-    if (allowedOrigins.includes(origin)) return callback(null, true)
-    if (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    const cleanOrigin = origin.replace(/\/+$/, '')
+    if (allowedOrigins.includes(cleanOrigin)) return callback(null, true)
+    // Allow Vercel preview and production deployments (*.vercel.app)
+    if (/^https:\/\/[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.vercel\.app$/.test(cleanOrigin)) {
       return callback(null, true)
     }
-    return callback(new Error('Not allowed by CORS'))
+    if (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin)) {
+      return callback(null, true)
+    }
+    return callback(new Error(`Not allowed by CORS: ${origin}`))
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept'],
 }))
-
 
 // ── Middleware ──
 app.use(express.json())
@@ -59,6 +67,8 @@ app.use(cookieParser())
 app.use('/api', apiLimiter)
 app.use('/api/auth/login', authLimiter)
 app.use('/api/auth/forgot-password', authLimiter)
+app.use('/api/auth/verify-otp', authLimiter)
+app.use('/api/auth/reset-password', authLimiter)
 
 // ── Routes ──
 app.use('/api/auth',      authRoutes)

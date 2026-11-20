@@ -35,3 +35,15 @@ export const getOrderStats = async (req, res, next) => {
     return res.status(200).json({ success: true, stats })
   } catch (err) { next(err) }
 }
+
+export const recordOrderPayment = async (req, res, next) => {
+  try {
+    const { amount, paymentMethod, note } = req.body
+    const order = await orderService.recordOrderPayment(req.params.id, req.user.id, amount, paymentMethod, note)
+    return res.status(200).json({
+      success: true,
+      message: 'Payment recorded successfully.',
+      order,
+    })
+  } catch (err) { next(err) }
+}

@@ -13,6 +13,15 @@ const fetchRetailerOrders = async (limit = 20) => {
   return data.orders || [];
 };
 
+const fetchRetailerCredit = async () => {
+  try {
+    const data = await api('/credit/my-credit');
+    return data.credit || null;
+  } catch {
+    return null;
+  }
+};
+
 
 const formatOrderDate = (value) => {
   if (!value) return "-";
@@ -46,7 +55,6 @@ function useRetailerOrders() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     fetchRetailerOrders(50)
       .then((data) => {
         if (active) {
@@ -71,8 +79,32 @@ function useRetailerOrders() {
     orders,
     loading,
     apiError,
-    refreshOrders: () => setRefreshKey((key) => key + 1),
+    refreshOrders: () => {
+      setLoading(true);
+      setRefreshKey((key) => key + 1);
+    },
   };
+}
+
+function useRetailerCredit() {
+  const [credit, setCredit] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetchRetailerCredit()
+      .then((data) => {
+        if (active) setCredit(data);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return { credit, loading };
 }
 
 // ── Retailer Sidebar ─────────────────────────────────────────────────────────
@@ -376,8 +408,6 @@ function PlaceOrder({ onOrderPlaced }) {
     try {
       setLoading(true);
       setApiError("");
-
-      const token = getAccessToken();
 
       const params = new URLSearchParams();
 
@@ -802,24 +832,6 @@ function PlaceOrder({ onOrderPlaced }) {
               </div>
             </div>
           ))}
-        {/* Product Grid */}
-<div
-  style={{
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(200px,1fr))",
-    gap: 14,
-  }}
->
-  {products.map((product) => (
-    <div
-      key={productId(product)}
-      // ... EVERYTHING YOU ALREADY HAVE
-    >
-      ...
-    </div>
-  ))}
-</div>
-
     {/* Pagination */}
     {pagination.totalPages > 1 && (
   <div
@@ -835,9 +847,7 @@ function PlaceOrder({ onOrderPlaced }) {
     <button
       disabled={!pagination.hasPreviousPage}
       onClick={() => {
-        const newPage = page - 1;
-        setPage(newPage);
-        load(newPage);
+        setPage((p) => Math.max(1, p - 1));
       }}
       style={{
         padding: "8px 14px",
@@ -867,9 +877,7 @@ function PlaceOrder({ onOrderPlaced }) {
     <button
       disabled={!pagination.hasNextPage}
       onClick={() => {
-        const newPage = page + 1;
-        setPage(newPage);
-        load(newPage);
+        setPage((p) => p + 1);
       }}
       style={{
         padding: "8px 14px",
@@ -1317,6 +1325,16 @@ export default function RetailerDashboard() {
     apiError: ordersError,
     refreshOrders,
   } = useRetailerOrders(20);
+  const { credit, loading: creditLoading } = useRetailerCredit();
+
+  const creditLimit = credit?.creditLimit ?? 0;
+  const currentDue = credit?.currentDue ?? 0;
+  const availableCredit = credit?.availableCredit ?? Math.max(0, creditLimit - currentDue);
+  const creditStatus = credit?.status || (currentDue > 0 ? "overdue" : "clear");
+  const usagePercent =
+    creditLimit > 0
+      ? Math.min(100, Math.round((currentDue / creditLimit) * 100))
+      : 0;
 
   const now = new Date();
   const pendingCount = orders.filter((order) => order.status === "pending").length;
@@ -1653,7 +1671,7 @@ export default function RetailerDashboard() {
                 Your current credit account with the wholesaler
               </div>
             </div>
-            <Badge status="overdue" />
+            <Badge status={creditLoading ? "default" : creditStatus} />
           </div>
           <div style={{ display: "flex", gap: 32, marginBottom: 16 }}>
             <div>
@@ -1676,7 +1694,7 @@ export default function RetailerDashboard() {
                   color: "var(--teal)",
                 }}
               >
-                ₹25,000
+                {creditLoading ? "..." : formatAmount(creditLimit)}
               </div>
             </div>
             <div>
@@ -1699,7 +1717,7 @@ export default function RetailerDashboard() {
                   color: "var(--red)",
                 }}
               >
-                ₹8,200
+                {creditLoading ? "..." : formatAmount(currentDue)}
               </div>
             </div>
             <div>
@@ -1722,7 +1740,7 @@ export default function RetailerDashboard() {
                   color: "var(--green)",
                 }}
               >
-                ₹16,800
+                {creditLoading ? "..." : formatAmount(availableCredit)}
               </div>
             </div>
           </div>
@@ -1738,8 +1756,13 @@ export default function RetailerDashboard() {
             <div
               style={{
                 height: "100%",
-                width: "32.8%",
-                background: "linear-gradient(90deg,var(--amber),var(--red))",
+                width: `${usagePercent}%`,
+                background:
+                  usagePercent > 80
+                    ? "var(--red)"
+                    : usagePercent > 50
+                      ? "linear-gradient(90deg,var(--amber),var(--red))"
+                      : "var(--green)",
                 borderRadius: 999,
                 transition: "width 0.5s ease",
               }}
@@ -1752,7 +1775,11 @@ export default function RetailerDashboard() {
               marginTop: 6,
             }}
           >
-            32.8% of credit used
+            {creditLoading
+              ? "Loading credit details..."
+              : creditLimit > 0
+                ? `${usagePercent}% of credit used`
+                : "No credit limit assigned"}
           </div>
         </div>
       </div>

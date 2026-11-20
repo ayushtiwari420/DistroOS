@@ -73,45 +73,75 @@ export const createOrder = async (user, body) => {
 
   let creditAccount = null
   if (normalizedPaymentType === 'credit') {
-    creditAccount = await Credit.findOne({ retailer: retailerId, wholesaler: wholesalerIdFinal })
-    if (!creditAccount) {
+    const existing = await Credit.findOne({ retailer: retailerId, wholesaler: wholesalerIdFinal })
+    if (!existing) {
       throw new ApiError(StatusCode.BAD_REQUEST, 'Credit account not found for this retailer.')
     }
-    if (creditAccount.status === 'blocked') {
+    if (existing.status === 'blocked') {
       throw new ApiError(StatusCode.BAD_REQUEST, 'This retailer credit account is blocked.')
     }
 
-    const newDue = creditAccount.currentDue + totalAmount
-    if (creditAccount.creditLimit > 0 && newDue > creditAccount.creditLimit) {
+    // Atomic credit limit enforcement:
+    const updatedCredit = await Credit.findOneAndUpdate(
+      {
+        _id: existing._id,
+        $expr: {
+          $or: [
+            { $eq: ['$creditLimit', 0] },
+            { $lte: [{ $add: ['$currentDue', totalAmount] }, '$creditLimit'] },
+          ],
+        },
+      },
+      {
+        $inc: { currentDue: totalAmount },
+        $set: { status: 'overdue' },
+      },
+      { new: true }
+    )
+
+    if (!updatedCredit) {
       throw new ApiError(
         StatusCode.BAD_REQUEST,
-        `Credit limit exceeded. Limit: ₹${creditAccount.creditLimit}, Current due: ₹${creditAccount.currentDue}`
+        `Credit limit exceeded. Limit: ₹${existing.creditLimit}, Current due: ₹${existing.currentDue}, Requested: ₹${totalAmount}`
       )
     }
+    creditAccount = updatedCredit
   }
 
-  const order = await Order.create({
-    wholesaler:    wholesalerIdFinal,
-    retailer:      retailerId,
-    salesman:      role === 'salesman' ? requesterId : null,
-    items:         orderItems,
-    totalAmount,
-    paymentType:   normalizedPaymentType,
-    paymentStatus: normalizedPaymentType === 'credit' ? 'unpaid' : 'paid',
-    notes,
-  })
-
-  if (creditAccount) {
-    creditAccount.currentDue += totalAmount
-    creditAccount.status = creditAccount.currentDue > 0 ? 'overdue' : 'clear'
-    creditAccount.transactions.push({
-      type: 'debit',
-      amount: totalAmount,
-      runningBalance: creditAccount.currentDue,
-      note: `Order ${order.orderNumber}`,
-      order: order._id,
+  const isPaidUpfront = normalizedPaymentType !== 'credit'
+  let order
+  try {
+    order = await Order.create({
+      wholesaler:    wholesalerIdFinal,
+      retailer:      retailerId,
+      salesman:      role === 'salesman' ? requesterId : null,
+      items:         orderItems,
+      totalAmount,
+      amountPaid:    isPaidUpfront ? totalAmount : 0,
+      balanceDue:    isPaidUpfront ? 0 : totalAmount,
+      paymentType:   normalizedPaymentType,
+      paymentStatus: isPaidUpfront ? 'paid' : 'unpaid',
+      notes,
     })
-    await creditAccount.save()
+
+    if (creditAccount) {
+      creditAccount.transactions.push({
+        type: 'debit',
+        amount: totalAmount,
+        runningBalance: creditAccount.currentDue,
+        note: `Order ${order.orderNumber}`,
+        order: order._id,
+      })
+      await creditAccount.save()
+    }
+  } catch (createErr) {
+    // Rollback atomic credit increment if order creation fails
+    if (creditAccount) {
+      await Credit.findByIdAndUpdate(creditAccount._id, {
+        $inc: { currentDue: -totalAmount },
+      })
+    }
+    throw createErr
   }
 
   logAuditEvent({
@@ -192,7 +222,7 @@ export const updateOrderStatus = async (orderId, user, status, rejectionReason) 
   const validTransitions = {
     pending:    ['approved', 'cancelled'],
     approved:   ['dispatched', 'cancelled'],
-    dispatched: ['delivered'],
+    dispatched: ['delivered', 'cancelled'],
   }
 
   const previousStatus = order.status
@@ -214,6 +244,7 @@ export const updateOrderStatus = async (orderId, user, status, rejectionReason) 
     }
 
     order.dispatchedAt = new Date()
+    const decrementedItems = []
     for (const item of order.items) {
       const updatedProduct = await Product.findOneAndUpdate(
         { _id: item.product, stock: { $gte: item.quantity } },
@@ -221,11 +252,16 @@ export const updateOrderStatus = async (orderId, user, status, rejectionReason) 
         { new: true }
       )
       if (!updatedProduct) {
+        // Rollback all previously decremented items in this transaction
+        for (const rolledBack of decrementedItems) {
+          await Product.findByIdAndUpdate(rolledBack.product, { $inc: { stock: rolledBack.quantity } })
+        }
         throw new ApiError(
           StatusCode.BAD_REQUEST,
           `Stock reservation failed for "${item.productName}". Available stock is less than requested quantity (${item.quantity}).`
         )
       }
+      decrementedItems.push(item)
     }
   }
   if (status === 'delivered')  order.deliveredAt  = new Date()
@@ -302,4 +338,65 @@ export const getOrderStats = async (user) => {
   const monthlyRevenue = monthlyResult[0]?.total || 0
 
   return { total, pending, approved, dispatched, delivered, cancelled, revenue, monthlyRevenue }
+}
+
+
+export const recordOrderPayment = async (orderId, wholesalerId, amount, paymentMethod = 'cash', note = '') => {
+  const numericAmount = Number(amount)
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    throw new ApiError(StatusCode.BAD_REQUEST, 'Payment amount must be a positive number.')
+  }
+
+  const order = await Order.findOne({ _id: orderId, wholesaler: wholesalerId })
+  if (!order) throw new ApiError(StatusCode.NOT_FOUND, 'Order not found.')
+
+  if (order.balanceDue <= 0 || order.paymentStatus === 'paid') {
+    throw new ApiError(StatusCode.BAD_REQUEST, 'Order is already fully paid.')
+  }
+
+  if (numericAmount > order.balanceDue) {
+    throw new ApiError(
+      StatusCode.BAD_REQUEST,
+      `Payment amount ₹${numericAmount} exceeds order balance due ₹${order.balanceDue}.`
+    )
+  }
+
+  order.amountPaid = (order.amountPaid || 0) + numericAmount
+  order.balanceDue = Math.max(0, order.totalAmount - order.amountPaid)
+  order.paymentStatus = order.balanceDue === 0 ? 'paid' : 'partial'
+  await order.save()
+
+  if (order.paymentType === 'credit') {
+    const credit = await Credit.findOne({ retailer: order.retailer, wholesaler: order.wholesaler })
+    if (credit) {
+      credit.currentDue = Math.max(0, credit.currentDue - numericAmount)
+      credit.lastPaymentDate = new Date()
+      if (credit.currentDue === 0) credit.status = 'clear'
+      credit.transactions.push({
+        type: 'credit',
+        amount: numericAmount,
+        runningBalance: credit.currentDue,
+        note: note || `Payment recorded for ${order.orderNumber}`,
+        order: order._id,
+      })
+      await credit.save()
+    }
+  }
+
+  logAuditEvent({
+    user: wholesalerId,
+    wholesaler: wholesalerId,
+    action: 'ORDER_PAYMENT_RECORDED',
+    resource: 'Order',
+    resourceId: order._id,
+    details: {
+      orderNumber: order.orderNumber,
+      amount: numericAmount,
+      balanceRemaining: order.balanceDue,
+      paymentStatus: order.paymentStatus,
+      paymentMethod,
+    },
+  })
+
+  return order
 }

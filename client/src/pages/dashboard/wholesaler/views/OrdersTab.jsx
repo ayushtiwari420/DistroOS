@@ -103,7 +103,7 @@ export default function OrdersTab({ onNavigateToProduct, onNavigateToRetailer })
     try {
       const [statsRes, retailersRes, productsRes] = await Promise.all([
         apiClient('/orders/stats').catch(() => ({})),
-        apiClient('/users/retailers').catch(() => ({ retailers: [] })),
+        apiClient('/retailers').catch(() => ({ retailers: [] })),
         apiClient('/products?limit=100').catch(() => ({ products: [] })),
       ])
 

@@ -234,6 +234,7 @@ const Modal = ({ open, onClose, title, children, width = 480 }) => {
       }}
     >
       <div
+
         style={{
           background: "var(--surface)",
           borderRadius: 14,
@@ -245,6 +246,7 @@ const Modal = ({ open, onClose, title, children, width = 480 }) => {
         }}
       >
         <div
+
           style={{
             display: "flex",
             alignItems: "center",
@@ -254,6 +256,7 @@ const Modal = ({ open, onClose, title, children, width = 480 }) => {
           }}
         >
           <div
+
             style={{
               fontFamily: "Plus Jakarta Sans, sans-serif",
               fontWeight: 700,
@@ -277,7 +280,8 @@ const Modal = ({ open, onClose, title, children, width = 480 }) => {
             <X size={18} />
           </button>
         </div>
-        <div style={{ padding: "20px 22px" }}>{children}</div>
+        <div
+ style={{ padding: "20px 22px" }}>{children}</div>
       </div>
     </div>
   );
@@ -371,6 +375,7 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
     >
       {/* Logo */}
       <div
+
         style={{
           display: "flex",
           alignItems: "center",
@@ -430,6 +435,7 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
       >
         {!collapsed && (
           <div
+
             style={{
               fontSize: "0.62rem",
               fontWeight: 700,
@@ -490,7 +496,8 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
       </nav>
 
       {/* Bottom */}
-      <div style={{ paddingBottom: 12, borderTop: "1px solid var(--border)" }}>
+      <div
+ style={{ paddingBottom: 12, borderTop: "1px solid var(--border)" }}>
         {[
           { label: "Logout", icon: LogOut, action: logout, red: true },
         ].map((item) => {
@@ -536,6 +543,7 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
         })}
         {/* Profile chip */}
         <div
+
           style={{
             display: "flex",
             alignItems: "center",
@@ -547,6 +555,7 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
           }}
         >
           <div
+
             style={{
               width: 30,
               height: 30,
@@ -565,8 +574,10 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
             {initials}
           </div>
           {!collapsed && (
-            <div style={{ overflow: "hidden" }}>
+            <div
+ style={{ overflow: "hidden" }}>
               <div
+
                 style={{
                   fontSize: "0.8rem",
                   fontWeight: 600,
@@ -578,7 +589,8 @@ function Sidebar({ active, setActive, collapsed, setCollapsed }) {
               >
                 {user?.name}
               </div>
-              <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>
+              <div
+ style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>
                 Wholesaler
               </div>
             </div>
@@ -685,6 +697,7 @@ function CreditTab() {
 
       {summary && (
         <div
+
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
@@ -718,6 +731,7 @@ function CreditTab() {
             },
           ].map((c) => (
             <div
+
               key={c.label}
               style={{
                 background: c.bg,
@@ -726,6 +740,7 @@ function CreditTab() {
               }}
             >
               <div
+
                 style={{
                   fontSize: "0.72rem",
                   color: c.color,
@@ -736,6 +751,7 @@ function CreditTab() {
                 {c.label}
               </div>
               <div
+
                 style={{
                   fontFamily: "Plus Jakarta Sans, sans-serif",
                   fontSize: "1.5rem",
@@ -751,6 +767,7 @@ function CreditTab() {
       )}
 
       <div
+
         style={{
           background: "var(--surface)",
           border: "1px solid var(--border)",
@@ -768,7 +785,8 @@ function CreditTab() {
             sub="Credit records appear once retailers are linked and place orders on credit"
           />
         ) : (
-          <div style={{ overflowX: "auto" }}>
+          <div
+ style={{ overflowX: "auto" }}>
             <table
               style={{
                 width: "100%",
@@ -810,10 +828,12 @@ function CreditTab() {
                     }
                   >
                     <td style={tdStyle}>
-                      <div style={{ fontWeight: 600 }}>
+                      <div
+ style={{ fontWeight: 600 }}>
                         {c.retailer?.businessName || c.retailer?.name}
                       </div>
                       <div
+
                         style={{
                           fontSize: "0.72rem",
                           color: "var(--text-muted)",
@@ -851,7 +871,8 @@ function CreditTab() {
                       <Badge status={c.status} />
                     </td>
                     <td style={tdStyle}>
-                      <div style={{ display: "flex", gap: 6 }}>
+                      <div
+ style={{ display: "flex", gap: 6 }}>
                         <button
                           onClick={() => openRepay(c)}
                           style={{
@@ -929,6 +950,7 @@ function CreditTab() {
           />
         </Field>
         <div
+
           style={{
             display: "flex",
             gap: 10,
@@ -985,6 +1007,7 @@ function CreditTab() {
           />
         </Field>
         <div
+
           style={{
             display: "flex",
             gap: 10,
@@ -1031,9 +1054,24 @@ function CreditTab() {
 // MAIN EXPORT
 // ─────────────────────────────────────────────────────────────
 export default function WholesalerDashboard() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [active, setActive] = useState("dashboard");
   const [collapsed, setCollapsed] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== "undefined" ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  if (loading) {
+    return <Spinner />;
+  }
 
   const titles = {
     dashboard: "Dashboard",
@@ -1090,23 +1128,34 @@ export default function WholesalerDashboard() {
         fontFamily: "Inter, sans-serif",
       }}
     >
-      <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg) } }
+        @media (max-width: 768px) {
+          div[style*="margin-left"] { margin-left: 0 !important; }
+        }
+      `}</style>
 
-      <WholesalerSidebar
-        active={active}
-        setActive={setActive}
-        collapsed={collapsed}
-        setCollapsed={setCollapsed}
-      />
+      {!isMobile && (
+        <WholesalerSidebar
+          active={active}
+          setActive={setActive}
+          collapsed={collapsed}
+          setCollapsed={setCollapsed}
+        />
+      )}
 
       <div
+
+        className="wholesaler-content-area"
         style={{
-          marginLeft: collapsed ? 60 : 232,
+          marginLeft: isMobile ? 0 : (collapsed ? 60 : 232),
           flex: 1,
           display: "flex",
           flexDirection: "column",
           transition: "margin-left 0.25s ease",
           minWidth: 0,
+          maxWidth: isMobile ? "100vw" : undefined,
+          overflowX: "hidden",
         }}
       >
         {/* Topbar */}
@@ -1118,7 +1167,7 @@ export default function WholesalerDashboard() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "0 28px",
+            padding: isMobile ? "0 14px" : "0 28px",
             height: 60,
             background: "var(--surface)",
             borderBottom: "1px solid var(--border)",
@@ -1126,7 +1175,8 @@ export default function WholesalerDashboard() {
             flexShrink: 0,
           }}
         >
-          <div>
+          <div
+>
             <h1
               style={{
                 fontFamily: "Plus Jakarta Sans, sans-serif",
@@ -1153,9 +1203,11 @@ export default function WholesalerDashboard() {
             </p>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div
+ style={{ display: "flex", alignItems: "center", gap: 16 }}>
             {/* Quick Search */}
-            <div style={{ position: "relative", width: 220 }}>
+            <div
+ style={{ position: "relative", width: 220 }}>
               <Search
                 size={14}
                 style={{
@@ -1210,14 +1262,15 @@ export default function WholesalerDashboard() {
             </button>
 
             {/* Account System Dropdown */}
-            <div style={{ paddingLeft: 12, borderLeft: "1px solid var(--border)" }}>
+            <div
+ style={{ paddingLeft: 12, borderLeft: "1px solid var(--border)" }}>
               <AccountSystemDropdown />
             </div>
           </div>
         </header>
 
         {/* Page content */}
-        <main style={{ padding: "24px 28px 48px", flex: 1, minWidth: 0 }}>
+        <main style={{ padding: isMobile ? "16px 12px 32px" : "24px 28px 48px", flex: 1, minWidth: 0, overflowX: "hidden" }}>
           {renderContent()}
         </main>
       </div>

@@ -421,7 +421,37 @@ export const getInventoryIntelligence = async (wholesalerId, options = {}) => {
     ]
   }
 
-  const products = await Product.find(productFilter).lean()
+  const [statsAggResult, products] = await Promise.all([
+    Product.aggregate([
+      { $match: { wholesaler: wholesalerObjId, ...(category ? { category } : {}) } },
+      {
+        $group: {
+          _id: null,
+          totalProducts: { $sum: 1 },
+          totalUnits: { $sum: { $ifNull: ['$stock', 0] } },
+          inventoryCostValue: { $sum: { $multiply: [{ $ifNull: ['$stock', 0] }, { $ifNull: ['$costPrice', 0] }] } },
+          potentialSalesValue: { $sum: { $multiply: [{ $ifNull: ['$stock', 0] }, { $ifNull: ['$price', 0] }] } },
+          outOfStockCount: { $sum: { $cond: [{ $lte: ['$stock', 0] }, 1, 0] } },
+          lowStockCount: {
+            $sum: {
+              $cond: [
+                { $and: [{ $gt: ['$stock', 0] }, { $lte: ['$stock', { $ifNull: ['$lowStockAt', 10] }] }] },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+    Product.find(productFilter)
+      .select('name sku category unit price costPrice stock lowStockAt isActive')
+      .sort(sortBy === 'risk' || sortBy === 'stock' ? { stock: 1 } : { createdAt: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum)
+      .lean(),
+  ])
+  const statsAgg = statsAggResult[0] || {}
 
   // 2. Fetch sales metrics in the last 30 days (excluding cancelled orders)
   const thirtyDaysAgo = new Date()
@@ -625,28 +655,26 @@ export const getInventoryIntelligence = async (wholesalerId, options = {}) => {
     allItems.sort((a, b) => a.product.name.localeCompare(b.product.name))
   }
 
-  const total = allItems.length
-  const startIndex = (pageNum - 1) * limitNum
-  const paginatedItems = allItems.slice(startIndex, startIndex + limitNum)
+  const total = statsAgg.totalProducts || products.length
   const totalPages = Math.ceil(total / limitNum) || 1
 
   return {
     summary: {
-      totalProducts: products.length,
-      totalUnits,
-      inventoryCostValue,
-      potentialSalesValue,
-      lowStockCount,
-      outOfStockCount,
+      totalProducts: statsAgg.totalProducts || products.length,
+      totalUnits: statsAgg.totalUnits || totalUnits,
+      inventoryCostValue: statsAgg.inventoryCostValue || inventoryCostValue,
+      potentialSalesValue: statsAgg.potentialSalesValue || potentialSalesValue,
+      lowStockCount: statsAgg.lowStockCount || lowStockCount,
+      outOfStockCount: statsAgg.outOfStockCount || outOfStockCount,
       fastMovingCount,
       slowMovingCount,
       noRecentSalesCount,
-      stockoutRiskCount,
+      stockoutRiskCount: statsAgg.outOfStockCount || outOfStockCount,
       watchCount,
       safeCount,
       insufficientDataCount,
     },
-    products: paginatedItems,
+    products: allItems,
     pagination: {
       page: pageNum,
       limit: limitNum,
@@ -963,10 +991,17 @@ export const getSmartReorderRecommendations = async (wholesalerId, options = {})
     },
   ])
 
-  // 2. Fetch active products & retailers for wholesaler in parallel
+  // 2. Fetch active products & retailers for wholesaler in parallel (scoped to ordered items)
+  const productIds = aggResult.map((item) => item._id.product).filter(Boolean)
+  const retailerIds = aggResult.map((item) => item._id.retailer).filter(Boolean)
+
   const [activeProducts, activeRetailers] = await Promise.all([
-    Product.find({ wholesaler: wholesalerId, isActive: true }).select('name category unit price stock').lean(),
-    User.find({ wholesaler: wholesalerId, role: 'retailer' }).select('name businessName city email status').lean(),
+    productIds.length > 0
+      ? Product.find({ _id: { $in: productIds } }).select('name category unit price stock').lean()
+      : [],
+    retailerIds.length > 0
+      ? User.find({ _id: { $in: retailerIds } }).select('name businessName city email status').lean()
+      : [],
   ])
 
   const productMap = {}
@@ -1511,41 +1546,57 @@ export const getCommandCenter = async (wholesalerId) => {
   recentOrders.forEach((o) => {
     recentActivity.push({
       id: `ord-${o._id}`,
+      referenceId: `ord-${o._id}`,
       type: 'order',
       title: `Order #${o.orderNumber || o._id.toString().slice(-6)}`,
+      event: `Order #${o.orderNumber || o._id.toString().slice(-6)}`,
       subtitle: o.retailer?.businessName || o.retailer?.name || 'Retailer',
+      description: o.retailer?.businessName || o.retailer?.name || 'Retailer',
+      retailerName: o.retailer?.businessName || o.retailer?.name || 'Retailer',
       amount: o.totalAmount || 0,
       status: o.status,
       date: o.createdAt,
+      timestamp: o.createdAt,
     })
   })
 
   recentCreditTxs.forEach((t) => {
     if (t.transaction) {
+      const title = t.transaction.type === 'credit' ? 'Payment Received' : 'Credit Balance Adjusted'
+      const sub = t.retailerName || t.contactName || 'Retailer'
       recentActivity.push({
         id: `tx-${t.transaction._id}`,
-        type: t.transaction.type === 'credit' ? 'repayment' : 'credit_debit',
-        title: t.transaction.type === 'credit' ? 'Payment Received' : 'Credit Balance Adjusted',
-        subtitle: t.retailerName || t.contactName || 'Retailer',
+        referenceId: `tx-${t.transaction._id}`,
+        type: t.transaction.type === 'credit' ? 'credit' : 'debit',
+        title,
+        event: title,
+        subtitle: sub,
+        description: sub,
+        retailerName: sub,
         amount: t.transaction.amount || 0,
         note: t.transaction.note || '',
         date: t.transaction.date || new Date(),
+        timestamp: t.transaction.date || new Date(),
       })
     }
   })
 
-  recentActivity.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  recentActivity.sort((a, b) => new Date(b.date || b.timestamp).getTime() - new Date(a.date || a.timestamp).getTime())
 
   // Consolidate snapshot metrics
   const todayRev = todayOrdersAgg[0]?.todayRevenue || 0
   const todayOrds = todayOrdersAgg[0]?.todayOrders || 0
+  const totalCatalogProducts = inventoryRes.summary?.totalProducts || 0
 
   const snapshot = {
     todayRevenue: todayRev,
     todayOrders: todayOrds,
     thirtyDayRevenue: execDashboard.kpis?.totalRevenue || 0,
+    thirtyDayOrders: execDashboard.kpis?.totalOrders || 0,
     totalOutstandingCredit: creditRes.summary?.totalOutstanding || 0,
     activeRetailers: execDashboard.kpis?.activeRetailers || 0,
+    totalProducts: totalCatalogProducts,
+    activeCatalogItems: totalCatalogProducts,
   }
 
   // Consolidate actionable attention metrics
@@ -1566,12 +1617,19 @@ export const getCommandCenter = async (wholesalerId) => {
       (creditRes.summary?.highExposureAccounts || 0),
   }
 
+  const smartReorderList = (reorderRes.recommendations || []).slice(0, 5)
+  const inventoryAttentionList = (inventoryRes.products || []).slice(0, 5)
+  const creditAttentionList = (creditRes.accounts || []).slice(0, 5)
+
   return {
     attention,
     snapshot,
-    smartReorder: (reorderRes.recommendations || []).slice(0, 5),
-    inventoryAttention: (inventoryRes.products || []).slice(0, 5),
-    creditAttention: (creditRes.accounts || []).slice(0, 5),
+    smartReorder: smartReorderList,
+    smartReorderSpotlight: smartReorderList,
+    inventoryAttention: inventoryAttentionList,
+    inventoryAttentionSpotlight: inventoryAttentionList,
+    creditAttention: creditAttentionList,
+    creditAttentionSpotlight: creditAttentionList,
     salesTrend: execDashboard.monthlyTrends || execDashboard.revenueChart || [],
     recentActivity: recentActivity.slice(0, 7),
   }

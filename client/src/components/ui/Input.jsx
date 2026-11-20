@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useId } from 'react'
 
 export default function Input({
   label,
@@ -18,7 +18,8 @@ export default function Input({
   rows = 3,
   ...props
 }) {
-  const inputId = id || name || `input-${Math.random().toString(36).substring(2, 7)}`
+  const reactId = useId()
+  const inputId = id || name || reactId
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>

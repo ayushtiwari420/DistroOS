@@ -40,7 +40,10 @@ export const getRetailers = async (req, res, next) => {
 
 export const getRetailer = async (req, res, next) => {
   try {
-    const retailer = await retailerService.getRetailerById(req.params.id, req.user.id)
+    const wholesalerId = req.user.role === 'wholesaler'
+      ? req.user.id
+      : (req.user.role === 'salesman' ? req.user.wholesaler : null)
+    const retailer = await retailerService.getRetailerById(req.params.id, wholesalerId)
     return res.status(200).json({ success: true, retailer })
   } catch (err) { next(err) }
 }

@@ -22,7 +22,8 @@ export const getAuditLogs = async (wholesalerId, query) => {
   const pageLimit   = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100)
   const skip        = (currentPage - 1) * pageLimit
 
-  const filter = { wholesaler: wholesalerId }
+  const filter = {}
+  if (wholesalerId) filter.wholesaler = wholesalerId
   if (resource) filter.resource = resource
   if (action)   filter.action   = action
 

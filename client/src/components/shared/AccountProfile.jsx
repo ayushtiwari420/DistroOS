@@ -512,7 +512,7 @@ function EditProfileSection({ user, onUserUpdate, onToast }) {
     if (!form.name.trim()) errs.name = 'Name is required.'
     else if (form.name.trim().length < 2) errs.name = 'Name must be at least 2 characters.'
     else if (form.name.trim().length > 60) errs.name = 'Name must be under 60 characters.'
-    if (form.phone && !/^[+]?[0-9\s\-]{7,15}$/.test(form.phone.trim())) errs.phone = 'Enter a valid phone number.'
+    if (form.phone && !/^[+]?[0-9\s-]{7,15}$/.test(form.phone.trim())) errs.phone = 'Enter a valid phone number.'
     if (form.city && form.city.trim().length > 60) errs.city = 'City must be under 60 characters.'
     if (form.businessName && form.businessName.trim().length > 100) errs.businessName = 'Business name must be under 100 characters.'
     setErrors(errs)

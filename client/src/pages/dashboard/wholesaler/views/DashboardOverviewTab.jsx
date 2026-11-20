@@ -165,16 +165,17 @@ export default function DashboardOverviewTab({ onNavigate }) {
   const {
     attention = {},
     snapshot = {},
-    smartReorderSpotlight = [],
-    inventoryAttentionSpotlight = [],
-    creditAttentionSpotlight = [],
+    smartReorderSpotlight = data?.smartReorder || [],
+    inventoryAttentionSpotlight = data?.inventoryAttention || [],
+    creditAttentionSpotlight = data?.creditAttention || [],
     salesTrend = [],
     recentActivity = [],
   } = data || {}
 
   // Compute slow moving count from inventory spotlight
   const slowMovingCount = inventoryAttentionSpotlight.filter(
-    (item) => item.attentionStatus === 'slow_moving' || item.attentionStatus === 'dead_stock'
+    (item) => ((item.attentionStatus || item.movementStatus || '').toLowerCase().includes('slow'))
+      || ((item.attentionStatus || '').toLowerCase().includes('dead'))
   ).length
 
   // Operational signals (attention items)
@@ -264,7 +265,7 @@ export default function DashboardOverviewTab({ onNavigate }) {
   const kpis = [
     {
       label: 'PRODUCTS',
-      value: snapshot.totalProducts || snapshot.activeCatalogItems || 8306,
+      value: (snapshot.totalProducts ?? snapshot.activeCatalogItems ?? 0),
       sub: 'Active catalog items',
       icon: Package,
     },
@@ -592,26 +593,26 @@ export default function DashboardOverviewTab({ onNavigate }) {
               />
             ) : (
               <div className="space-y-2.5">
-                {smartReorderSpotlight.slice(0, 4).map((item) => (
+                {smartReorderSpotlight.slice(0, 4).map((item, idx) => (
                   <div
-                    key={item.retailerId}
+                    key={item.retailerId || item.retailer?.id || `sr-${idx}`}
                     className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-slate-800 truncate">
-                        {item.retailerName}
+                        {item.retailerName || item.retailer?.name || 'Retailer'}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {item.recommendedProductsCount} items • {fmt(item.estimatedReorderValue)}
+                        {item.recommendedProductsCount || (item.product?.name ? 1 : 0)} items • {fmt(item.estimatedReorderValue || (item.suggestedQuantity && item.product?.price ? item.suggestedQuantity * item.product.price : 0))}
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
                       <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-blue-50 text-blue-600 border border-blue-200 uppercase">
-                        {item.status.replace('_', ' ')}
+                        {(item.status || 'NORMAL').replace(/_/g, ' ')}
                       </span>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        {item.daysSinceLastOrder}d ago
+                        {item.daysSinceLastOrder ?? item.daysSinceLastPurchase ?? 0}d ago
                       </div>
                     </div>
                   </div>
@@ -650,26 +651,26 @@ export default function DashboardOverviewTab({ onNavigate }) {
               />
             ) : (
               <div className="space-y-2.5">
-                {inventoryAttentionSpotlight.slice(0, 4).map((item) => (
+                {inventoryAttentionSpotlight.slice(0, 4).map((item, idx) => (
                   <div
-                    key={item.productId}
+                    key={item.productId || item.product?.id || item._id || `inv-${idx}`}
                     className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-slate-800 truncate">
-                        {item.name}
+                        {item.name || item.product?.name || 'Product'}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        Stock: {item.stock} • Supply: {item.daysOfSupply}d
+                        Stock: {item.stock ?? item.product?.stock ?? 0} • Supply: {item.daysOfSupply ?? item.estimatedDaysOfStock ?? 0}d
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
                       <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-blue-50 text-blue-600 border border-blue-200 uppercase">
-                        {item.attentionStatus.replace('_', ' ')}
+                        {(item.attentionStatus || item.stockoutRiskStatus || item.movementStatus || 'SAFE').replace(/_/g, ' ')}
                       </span>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        {item.velocityUnitsPerDay || 0} u/day
+                        {item.velocityUnitsPerDay ?? item.dailySalesVelocity ?? 0} u/day
                       </div>
                     </div>
                   </div>
@@ -708,40 +709,48 @@ export default function DashboardOverviewTab({ onNavigate }) {
               />
             ) : (
               <div className="space-y-2.5">
-                {creditAttentionSpotlight.slice(0, 4).map((item) => (
-                  <div
-                    key={item.retailerId}
-                    className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-slate-800 truncate">
-                        {item.retailerName}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        Due: {fmt(item.currentBalance)} ({item.utilizationRate}%)
-                      </div>
+                {creditAttentionSpotlight.slice(0, 4).map((item, idx) => {
+                  const rName = item.retailerName || item.retailer?.name || 'Retailer'
+                  const bal = item.currentBalance ?? item.outstanding ?? 0
+                  const util = item.utilizationRate ?? item.creditUtilization ?? 0
+                  const risk = item.riskCategory || item.creditHealthStatus || 'NORMAL'
+                  const overdue = item.overdueAmount || 0
 
-                      {/* Progress bar */}
-                      <div className="w-full h-1 bg-slate-200 rounded-full mt-1.5 overflow-hidden">
-                        <div
-                          className="h-full bg-blue-600 rounded-full"
-                          style={{ width: `${Math.min(item.utilizationRate || 0, 100)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-blue-50 text-blue-600 border border-blue-200 uppercase">
-                        {item.riskCategory} RISK
-                      </span>
-                      {item.overdueAmount > 0 && (
-                        <div className="text-[10px] font-semibold text-slate-700 mt-0.5">
-                          {fmt(item.overdueAmount)}
+                  return (
+                    <div
+                      key={item.retailerId || item.retailer?.id || item._id || `cr-${idx}`}
+                      className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-800 truncate">
+                          {rName}
                         </div>
-                      )}
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Due: {fmt(bal)} ({util}%)
+                        </div>
+
+                        {/* Progress bar */}
+                        <div className="w-full h-1 bg-slate-200 rounded-full mt-1.5 overflow-hidden">
+                          <div
+                            className="h-full bg-blue-600 rounded-full"
+                            style={{ width: `${Math.min(util, 100)}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-blue-50 text-blue-600 border border-blue-200 uppercase">
+                          {risk.replace(/_/g, ' ')}
+                        </span>
+                        {overdue > 0 && (
+                          <div className="text-[10px] font-semibold text-slate-700 mt-0.5">
+                            {fmt(overdue)}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </CardContent>
@@ -854,12 +863,12 @@ export default function DashboardOverviewTab({ onNavigate }) {
           ) : (
             <div className="space-y-3 max-h-52 overflow-y-auto pr-1 custom-scrollbar">
               {recentActivity.map((act, idx) => {
-                const isCredit = act.type === 'credit'
+                const isCredit = act.type === 'credit' || act.type === 'repayment' || act.type === 'credit_debit'
                 const Icon = isCredit ? CreditCard : ShoppingCart
 
                 return (
                   <div
-                    key={`${act.referenceId}-${idx}`}
+                    key={act.id || act.referenceId || `act-${idx}`}
                     className="flex items-start gap-3 pb-2.5 border-b border-slate-100 last:border-0 last:pb-0 text-xs"
                   >
                     <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 shrink-0 mt-0.5">
@@ -869,14 +878,14 @@ export default function DashboardOverviewTab({ onNavigate }) {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-slate-800 truncate">
-                          {act.event}
+                          {act.event || act.title || 'Operational Event'}
                         </span>
                         <span className="text-[10px] text-slate-400 shrink-0">
-                          {formatTimeAgo(act.timestamp)}
+                          {formatTimeAgo(act.timestamp || act.date)}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                        {act.description || act.retailerName}
+                        {act.description || act.subtitle || act.retailerName || ''}
                       </p>
                     </div>
 

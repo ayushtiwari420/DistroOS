@@ -6,8 +6,31 @@ const AuthContext = createContext(null)
 
 // ── Access token in memory (reset on page refresh — use silentRefresh to restore) ──
 let _accessToken = null
+let _inFlightRefresh = null
 
 export const getAccessToken = () => _accessToken
+export const setAccessToken = (token) => {
+  _accessToken = token
+}
+
+export const refreshSessionGlobally = async () => {
+  if (_inFlightRefresh) return _inFlightRefresh
+
+  _inFlightRefresh = (async () => {
+    try {
+      const data = await refreshToken()
+      _accessToken = data?.accessToken || null
+      return _accessToken
+    } catch (err) {
+      _accessToken = null
+      throw err
+    } finally {
+      _inFlightRefresh = null
+    }
+  })()
+
+  return _inFlightRefresh
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null)
@@ -25,13 +48,15 @@ export function AuthProvider({ children }) {
   // ── Silent refresh — called on every page load ──
   const silentRefresh = useCallback(async () => {
     try {
-      const data   = await refreshToken()   // sends cookie automatically
-      _accessToken = data.accessToken
-      scheduleRefresh(silentRefresh)
-      return data.accessToken
-    } catch (err) {
+      const token = await refreshSessionGlobally()
+      if (token) {
+        scheduleRefresh(silentRefresh)
+      } else {
+        setUser(null)
+      }
+      return token
+    } catch {
       // 401 = no session, completely normal on public pages
-      _accessToken = null
       setUser(null)
       return null
     }
@@ -80,7 +105,11 @@ export function AuthProvider({ children }) {
 
   // ── Logout ──
   const logout = async () => {
-    try { await logoutUser() } catch {}
+    try {
+      await logoutUser()
+    } catch {
+      // Ignore logout errors
+    }
     _accessToken = null
     setUser(null)
     if (refreshTimer.current) clearTimeout(refreshTimer.current)
