@@ -1,0 +1,14 @@
+{
+  "name": "distroos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DistroOS Root Package Proxy",
+  "scripts": {
+    "start": "npm --prefix server start",
+    "build": "npm --prefix server install",
+    "test": "npm --prefix server test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

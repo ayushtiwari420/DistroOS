@@ -1,6 +1,8 @@
 import { getAccessToken, setAccessToken, refreshSessionGlobally } from '../context/AuthContext'
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+// Ensure BASE_URL is clean and always points to the /api namespace
+const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '')
+const BASE_URL = rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`
 
 export const apiClient = async (endpoint, options = {}) => {
   const token = getAccessToken()
@@ -18,7 +20,15 @@ export const apiClient = async (endpoint, options = {}) => {
     headers,
   }
 
-  let response = await fetch(`${BASE_URL}${endpoint}`, config)
+  let response
+  try {
+    response = await fetch(`${BASE_URL}${endpoint}`, config)
+  } catch (networkErr) {
+    const err = new Error(`Cannot connect to server (${BASE_URL}). The backend may be sleeping or unreachable.`)
+    err.status = 0
+    err.original = networkErr
+    throw err
+  }
 
   // Handle 401 Unauthorized — Attempt silent refresh if token expired
   if (response.status === 401 && !options._retry && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
@@ -40,12 +50,26 @@ export const apiClient = async (endpoint, options = {}) => {
     }
   }
 
-  const data = await response.json()
+  // Safely parse JSON or text response
+  let data
+  const contentType = response.headers.get('content-type') || ''
+  if (contentType.includes('application/json')) {
+    try {
+      data = await response.json()
+    } catch {
+      data = {}
+    }
+  } else {
+    const text = await response.text()
+    data = { message: text || `HTTP ${response.status} Error` }
+  }
+
   if (!response.ok) {
-    const err = new Error(data.message || 'API request failed.')
+    const err = new Error(data?.message || `API request failed with status ${response.status}.`)
     err.status = response.status
-    err.errors = data.errors || null
+    err.errors = data?.errors || null
     throw err
   }
+
   return data
 }
