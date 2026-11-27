@@ -4,7 +4,6 @@
 
 ### **Enterprise Multi-Tenant B2B Distribution & Supply Chain Operating System**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B-green.svg)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
 [![Express](https://img.shields.io/badge/Express-5.x-lightgrey.svg)](https://expressjs.com/)
@@ -291,13 +290,3 @@ DistroOS is production-ready for deployment with **Vercel** (Frontend) and **Ren
 2. Set **Root Directory** to `client` and framework to `Vite`.
 3. Set environment variable: `VITE_API_URL=https://<your-render-service>.onrender.com/api`.
 4. Deploy! `client/vercel.json` automatically handles SPA routing.
-
----
-
-## 📜 License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
-
-<div align="center">
-  <sub>Built with ❤️ for modern distribution and logistics.</sub>
-</div>
