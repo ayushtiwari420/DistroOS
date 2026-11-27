@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import BrandLogo from '../ui/Brandlogo'
+import BrandLogo from '../ui/BrandLogo'
 
 const navLinks = [
   { label: 'Features',   href: '#features' },
